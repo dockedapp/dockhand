@@ -43,3 +43,12 @@ func (c *VersionCache) Get(name string) (string, bool) {
 	}
 	return e.version, true
 }
+
+// Last returns the most recent version stored, however old. A latest release
+// stays the latest known one when a refresh fails; expiring it would make a
+// pending update disappear.
+func (c *VersionCache) Last(name string) string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.entries[name].version
+}
