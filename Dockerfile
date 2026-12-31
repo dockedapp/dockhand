@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 
 WORKDIR /build
 
@@ -17,7 +17,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} go 
     ./cmd/runner
 
 # ─────────────────────────────────────────────────────────────
-FROM alpine:3.21
+FROM alpine:3.25
 
 # docker CLI + compose plugin so the runner can exec compose commands
 RUN apk add --no-cache \
