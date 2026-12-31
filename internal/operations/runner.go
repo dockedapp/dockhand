@@ -559,15 +559,13 @@ func (r *Runner) CurrentAppVersion(appName string) string {
 // LatestVersion returns the cached latest version for a legacy operation
 // (populated by version_source type: command).
 func (r *Runner) LatestVersion(name string) string {
-	v, _ := r.versionCache.Get("__latest:" + name)
-	return v
+	return r.versionCache.Last("__latest:" + name)
 }
 
 // LatestAppVersion returns the cached latest version for an app
 // (populated by version_source type: command).
 func (r *Runner) LatestAppVersion(appName string) string {
-	v, _ := r.versionCache.Get("__latest:" + appName)
-	return v
+	return r.versionCache.Last("__latest:" + appName)
 }
 
 // runVersionSourceCommand executes a shell command to determine the latest
