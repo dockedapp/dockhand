@@ -167,27 +167,18 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 \
 
 ## Releasing
 
-Releases are automated via GitHub Actions (`.github/workflows/ci.yml`). Pushing a `v*` tag triggers the full pipeline:
+Every merge to `main` runs the tests, builds the image, starts it and publishes it as `dev`. The number comes from `VERSION`, or the next patch once that is released.
 
-1. **Build & vet** — `go build ./...` + `go vet ./...`
-2. **Binaries** — cross-compiled for `linux/amd64`, `linux/arm64`, `linux/armv7` with version embedded via `-ldflags`
-3. **Docker image** — built and pushed to `ghcr.io/dockedapp/dockhand`
-4. **Release** — artifacts uploaded, `SHA256SUMS` generated, GitHub release created with auto-generated notes
-
-```bash
-# Tag and release
-git tag v0.1.7
-git push origin v0.1.7
-```
+To release, run the **Promote to latest** workflow. It turns the current `dev` image into `X.Y.Z` and `latest`, creates the GitHub release, and attaches the Linux binaries and `SHA256SUMS`. To move `latest` back, run it with an earlier version.
 
 ## Docker image
 
-Images are published to the GitHub Container Registry on every push to `main` and on version tags:
+Images are published to the GitHub Container Registry for `linux/amd64`, `linux/arm64` and `linux/arm/v7`:
 
 ```bash
 # Latest
 docker pull ghcr.io/dockedapp/dockhand:latest
 
 # Pinned version
-docker pull ghcr.io/dockedapp/dockhand:v0.1.7
+docker pull ghcr.io/dockedapp/dockhand:0.9.4
 ```

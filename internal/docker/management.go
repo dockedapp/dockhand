@@ -25,8 +25,8 @@ type ImageInfo struct {
 // NetworkingConfig are nested objects in the same payload.
 type createBody struct {
 	container.Config
-	HostConfig       *container.HostConfig      `json:"HostConfig,omitempty"`
-	NetworkingConfig *network.NetworkingConfig  `json:"NetworkingConfig,omitempty"`
+	HostConfig       *container.HostConfig     `json:"HostConfig,omitempty"`
+	NetworkingConfig *network.NetworkingConfig `json:"NetworkingConfig,omitempty"`
 }
 
 // CreateContainerResult is returned after a successful container create.
