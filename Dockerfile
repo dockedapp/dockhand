@@ -1,4 +1,4 @@
-FROM golang:1.24-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS builder
 
 WORKDIR /build
 
@@ -10,8 +10,9 @@ COPY . .
 
 # Embed version from build arg
 ARG VERSION=dev
-RUN CGO_ENABLED=0 GOOS=linux go build \
-    -ldflags="-s -w -X github.com/dockedapp/dockhand/internal/api.Version=${VERSION}" \
+ARG TARGETOS TARGETARCH TARGETVARIANT
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} go build \
+    -ldflags="-s -w -X github.com/dockedapp/dockhand/internal/api.Version=v${VERSION}" \
     -o runner \
     ./cmd/runner
 

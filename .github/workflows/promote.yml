@@ -1,0 +1,42 @@
+name: Promote to latest
+
+# Releases the current dev image. Its number was set when it was built.
+on:
+  workflow_dispatch:
+    inputs:
+      rollback-to:
+        description: Leave empty to release. To go back, enter an earlier version such as 1.2.3.
+        type: string
+
+permissions: {}
+
+jobs:
+  promote:
+    permissions:
+      contents: write
+      packages: write
+    uses: dodgerbluee/workflows/.github/workflows/promote.yml@v1
+    with:
+      rollback-to: ${{ inputs.rollback-to }}
+
+  # Attaches the binaries out of the released image. Dockhand updates itself from these.
+  binaries:
+    needs: promote
+    if: inputs.rollback-to == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.promote.outputs.version }}
+    steps:
+      - run: |
+          for target in amd64:amd64 arm64:arm64 arm/v7:armv7; do
+            id=$(docker create --platform "linux/${target%%:*}" "ghcr.io/$GITHUB_REPOSITORY:$VERSION")
+            docker cp "$id:/usr/local/bin/runner" "dockhand-linux-${target##*:}"
+            docker rm "$id"
+            docker image rm "ghcr.io/$GITHUB_REPOSITORY:$VERSION"
+          done
+          sha256sum dockhand-linux-* > SHA256SUMS
+          gh release upload "v$VERSION" dockhand-linux-* SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
