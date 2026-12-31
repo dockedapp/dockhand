@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/api/types/network"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 )
 
 // ImageInfo is the representation sent to Docked for image management.
@@ -40,31 +40,30 @@ type CreateContainerResult struct {
 // returns from GET /containers/{id}/json, so the docked server can parse it
 // with the same logic it uses for Portainer-proxied calls.
 func (dc *Client) FullInspect(ctx context.Context, id string) (json.RawMessage, error) {
-	inspect, err := dc.c.ContainerInspect(ctx, id)
+	inspect, err := dc.c.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("inspect %s: %w", id, err)
 	}
-	raw, err := json.Marshal(inspect)
-	if err != nil {
-		return nil, fmt.Errorf("marshal inspect: %w", err)
-	}
-	return raw, nil
+	return inspect.Raw, nil
 }
 
 // StopContainer stops a running container (30-second timeout).
 func (dc *Client) StopContainer(ctx context.Context, id string) error {
 	timeout := 30
-	return dc.c.ContainerStop(ctx, id, container.StopOptions{Timeout: &timeout})
+	_, err := dc.c.ContainerStop(ctx, id, client.ContainerStopOptions{Timeout: &timeout})
+	return err
 }
 
 // StartContainer starts a stopped container.
 func (dc *Client) StartContainer(ctx context.Context, id string) error {
-	return dc.c.ContainerStart(ctx, id, container.StartOptions{})
+	_, err := dc.c.ContainerStart(ctx, id, client.ContainerStartOptions{})
+	return err
 }
 
 // RemoveContainer removes a container. Set force=true to remove a running container.
 func (dc *Client) RemoveContainer(ctx context.Context, id string, force bool) error {
-	return dc.c.ContainerRemove(ctx, id, container.RemoveOptions{Force: force})
+	_, err := dc.c.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: force})
+	return err
 }
 
 // CreateContainer creates a new container from a Docker Engine API-compatible
@@ -85,7 +84,12 @@ func (dc *Client) CreateContainer(ctx context.Context, name string, body json.Ra
 		netCfg = &network.NetworkingConfig{}
 	}
 
-	resp, err := dc.c.ContainerCreate(ctx, &req.Config, hostCfg, netCfg, nil, name)
+	resp, err := dc.c.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Config:           &req.Config,
+		HostConfig:       hostCfg,
+		NetworkingConfig: netCfg,
+		Name:             name,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("create container %q: %w", name, err)
 	}
@@ -94,12 +98,12 @@ func (dc *Client) CreateContainer(ctx context.Context, name string, body json.Ra
 
 // ListImages returns all local images.
 func (dc *Client) ListImages(ctx context.Context) ([]ImageInfo, error) {
-	imgs, err := dc.c.ImageList(ctx, image.ListOptions{})
+	imgs, err := dc.c.ImageList(ctx, client.ImageListOptions{})
 	if err != nil {
 		return nil, err
 	}
-	out := make([]ImageInfo, 0, len(imgs))
-	for _, img := range imgs {
+	out := make([]ImageInfo, 0, len(imgs.Items))
+	for _, img := range imgs.Items {
 		out = append(out, ImageInfo{
 			ID:          img.ID,
 			RepoTags:    img.RepoTags,
@@ -115,7 +119,7 @@ func (dc *Client) ListImages(ctx context.Context) ([]ImageInfo, error) {
 // the progress stream. Blocks until the pull is complete or the context is
 // cancelled. Returns an error if the pull fails.
 func (dc *Client) PullImage(ctx context.Context, ref string) error {
-	rc, err := dc.c.ImagePull(ctx, ref, image.PullOptions{})
+	rc, err := dc.c.ImagePull(ctx, ref, client.ImagePullOptions{})
 	if err != nil {
 		return fmt.Errorf("pull %s: %w", ref, err)
 	}
@@ -128,6 +132,6 @@ func (dc *Client) PullImage(ctx context.Context, ref string) error {
 // RemoveImage removes a local image. Set force=true to remove even if
 // the image is used by stopped containers.
 func (dc *Client) RemoveImage(ctx context.Context, id string, force bool) error {
-	_, err := dc.c.ImageRemove(ctx, id, image.RemoveOptions{Force: force, PruneChildren: true})
+	_, err := dc.c.ImageRemove(ctx, id, client.ImageRemoveOptions{Force: force, PruneChildren: true})
 	return err
 }

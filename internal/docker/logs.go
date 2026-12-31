@@ -5,8 +5,8 @@ import (
 	"context"
 	"io"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/pkg/stdcopy"
+	"github.com/moby/moby/api/pkg/stdcopy"
+	"github.com/moby/moby/client"
 )
 
 // LogOptions controls how logs are streamed.
@@ -25,7 +25,7 @@ func (dc *Client) StreamLogs(ctx context.Context, id string, opts LogOptions, li
 		tail = "100"
 	}
 
-	rc, err := dc.c.ContainerLogs(ctx, id, container.LogsOptions{
+	rc, err := dc.c.ContainerLogs(ctx, id, client.ContainerLogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
 		Follow:     opts.Follow,

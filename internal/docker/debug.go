@@ -8,9 +8,8 @@ import (
 	"io"
 	"strings"
 
-	dockertypes "github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/pkg/stdcopy"
+	"github.com/moby/moby/api/pkg/stdcopy"
+	"github.com/moby/moby/client"
 )
 
 // RestartContainer stops then starts a container.
@@ -26,11 +25,11 @@ func (dc *Client) RestartContainer(ctx context.Context, id string) error {
 
 // SystemInfo returns Docker system info as raw JSON.
 func (dc *Client) SystemInfo(ctx context.Context) (json.RawMessage, error) {
-	info, err := dc.c.Info(ctx)
+	info, err := dc.c.Info(ctx, client.InfoOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("docker info: %w", err)
 	}
-	raw, err := json.Marshal(info)
+	raw, err := json.Marshal(info.Info)
 	if err != nil {
 		return nil, fmt.Errorf("marshal info: %w", err)
 	}
@@ -39,11 +38,20 @@ func (dc *Client) SystemInfo(ctx context.Context) (json.RawMessage, error) {
 
 // DiskUsage returns Docker disk usage as raw JSON.
 func (dc *Client) DiskUsage(ctx context.Context) (json.RawMessage, error) {
-	usage, err := dc.c.DiskUsage(ctx, dockertypes.DiskUsageOptions{})
+	usage, err := dc.c.DiskUsage(ctx, client.DiskUsageOptions{
+		Containers: true, Images: true, Volumes: true, BuildCache: true, Verbose: true,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("docker df: %w", err)
 	}
-	raw, err := json.Marshal(usage)
+	raw, err := json.Marshal(map[string]any{
+		// The names Docker's own API used until version 1.52.
+		"LayersSize": usage.Images.TotalSize,
+		"Images":     usage.Images.Items,
+		"Containers": usage.Containers.Items,
+		"Volumes":    usage.Volumes.Items,
+		"BuildCache": usage.BuildCache.Items,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("marshal disk usage: %w", err)
 	}
@@ -52,7 +60,7 @@ func (dc *Client) DiskUsage(ctx context.Context) (json.RawMessage, error) {
 
 // ContainerStats returns one-shot container stats as raw JSON.
 func (dc *Client) ContainerStats(ctx context.Context, id string) (json.RawMessage, error) {
-	resp, err := dc.c.ContainerStats(ctx, id, false)
+	resp, err := dc.c.ContainerStats(ctx, id, client.ContainerStatsOptions{IncludePreviousSample: true})
 	if err != nil {
 		return nil, fmt.Errorf("container stats %s: %w", id, err)
 	}
@@ -66,7 +74,7 @@ func (dc *Client) ContainerStats(ctx context.Context, id string) (json.RawMessag
 
 // ContainerLogLines returns up to lines of container log output as a string slice.
 func (dc *Client) ContainerLogLines(ctx context.Context, id string, lines int) ([]string, error) {
-	rc, err := dc.c.ContainerLogs(ctx, id, container.LogsOptions{
+	rc, err := dc.c.ContainerLogs(ctx, id, client.ContainerLogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
 		Follow:     false,
