@@ -3,12 +3,12 @@ package docker
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/image"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 )
 
 // ContainerInfo is the representation sent to Docked.
@@ -59,7 +59,7 @@ type imageMetadata struct {
 // ListContainers returns all containers (any state), enriched with RepoDigests and
 // image creation time from local images.
 func (dc *Client) ListContainers(ctx context.Context) ([]ContainerInfo, error) {
-	raw, err := dc.c.ContainerList(ctx, container.ListOptions{All: true})
+	raw, err := dc.c.ContainerList(ctx, client.ContainerListOptions{All: true})
 	if err != nil {
 		return nil, err
 	}
@@ -67,8 +67,8 @@ func (dc *Client) ListContainers(ctx context.Context) ([]ContainerInfo, error) {
 	// Build imageID → metadata map from a single ImageList call.
 	metaByID := buildImageMetadataMap(ctx, dc)
 
-	out := make([]ContainerInfo, 0, len(raw))
-	for _, c := range raw {
+	out := make([]ContainerInfo, 0, len(raw.Items))
+	for _, c := range raw.Items {
 		info := containerToInfo(c)
 		if meta, ok := metaByID[c.ImageID]; ok {
 			info.RepoDigests = meta.RepoDigests
@@ -82,12 +82,12 @@ func (dc *Client) ListContainers(ctx context.Context) ([]ContainerInfo, error) {
 // buildImageMetadataMap fetches the local image list and returns a map of
 // imageID → imageMetadata (RepoDigests + Created). Errors are silently ignored (best-effort).
 func buildImageMetadataMap(ctx context.Context, dc *Client) map[string]imageMetadata {
-	imgs, err := dc.c.ImageList(ctx, image.ListOptions{})
+	imgs, err := dc.c.ImageList(ctx, client.ImageListOptions{})
 	if err != nil {
 		return nil
 	}
-	m := make(map[string]imageMetadata, len(imgs))
-	for _, img := range imgs {
+	m := make(map[string]imageMetadata, len(imgs.Items))
+	for _, img := range imgs.Items {
 		m[img.ID] = imageMetadata{
 			RepoDigests: img.RepoDigests,
 			Created:     img.Created,
@@ -100,7 +100,7 @@ func buildImageMetadataMap(ctx context.Context, dc *Client) map[string]imageMeta
 // Uses the Docker inspect API directly instead of listing all containers.
 // Returns nil, nil when the container is not found.
 func (dc *Client) InspectContainer(ctx context.Context, id string) (*ContainerInfo, error) {
-	inspect, err := dc.c.ContainerInspect(ctx, id)
+	inspect, err := dc.c.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 	if err != nil {
 		// Docker returns a 404 when the container doesn't exist.
 		if strings.Contains(err.Error(), "No such container") ||
@@ -109,23 +109,19 @@ func (dc *Client) InspectContainer(ctx context.Context, id string) (*ContainerIn
 		}
 		return nil, err
 	}
-	info := inspectToInfo(inspect)
+	info := inspectToInfo(inspect.Container)
 	return &info, nil
 }
 
 // inspectToInfo converts a full ContainerJSON (from inspect) to ContainerInfo.
-func inspectToInfo(c types.ContainerJSON) ContainerInfo {
+func inspectToInfo(c container.InspectResponse) ContainerInfo {
 	name := strings.TrimPrefix(c.Name, "/")
 
 	ports := make([]PortBinding, 0)
 	if c.NetworkSettings != nil {
 		for portProto, bindings := range c.NetworkSettings.Ports {
-			parts := strings.SplitN(string(portProto), "/", 2)
-			cPort := parts[0]
-			proto := "tcp"
-			if len(parts) == 2 {
-				proto = parts[1]
-			}
+			cPort := portProto.Port()
+			proto := string(portProto.Proto())
 			if len(bindings) == 0 {
 				ports = append(ports, PortBinding{
 					ContainerPort: cPort,
@@ -135,7 +131,7 @@ func inspectToInfo(c types.ContainerJSON) ContainerInfo {
 			}
 			for _, b := range bindings {
 				ports = append(ports, PortBinding{
-					HostIP:        b.HostIP,
+					HostIP:        hostIP(b.HostIP),
 					HostPort:      b.HostPort,
 					ContainerPort: cPort,
 					Protocol:      proto,
@@ -159,8 +155,8 @@ func inspectToInfo(c types.ContainerJSON) ContainerInfo {
 		Name:        name,
 		Image:       c.Config.Image,
 		ImageID:     c.Image,
-		Status:      c.State.Status,
-		State:       c.State.Status,
+		Status:      string(c.State.Status),
+		State:       string(c.State.Status),
 		Created:     created,
 		Labels:      c.Config.Labels,
 		Ports:       ports,
@@ -177,7 +173,7 @@ func inspectToInfo(c types.ContainerJSON) ContainerInfo {
 	return info
 }
 
-func containerToInfo(c types.Container) ContainerInfo {
+func containerToInfo(c container.Summary) ContainerInfo {
 	name := ""
 	if len(c.Names) > 0 {
 		name = strings.TrimPrefix(c.Names[0], "/")
@@ -186,7 +182,7 @@ func containerToInfo(c types.Container) ContainerInfo {
 	ports := make([]PortBinding, 0, len(c.Ports))
 	for _, p := range c.Ports {
 		ports = append(ports, PortBinding{
-			HostIP:        p.IP,
+			HostIP:        hostIP(p.IP),
 			HostPort:      portStr(p.PublicPort),
 			ContainerPort: portStr(p.PrivatePort),
 			Protocol:      p.Type,
@@ -199,7 +195,7 @@ func containerToInfo(c types.Container) ContainerInfo {
 		Image:       c.Image,
 		ImageID:     c.ImageID,
 		Status:      c.Status,
-		State:       c.State,
+		State:       string(c.State),
 		Created:     c.Created,
 		Labels:      c.Labels,
 		Ports:       ports,
@@ -214,6 +210,14 @@ func containerToInfo(c types.Container) ContainerInfo {
 	}
 
 	return info
+}
+
+// hostIP is empty when no address was given, as the Docker API writes it.
+func hostIP(a netip.Addr) string {
+	if !a.IsValid() {
+		return ""
+	}
+	return a.String()
 }
 
 func portStr(p uint16) string {
