@@ -20,7 +20,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} go 
 FROM alpine:3.25
 
 # docker CLI + compose plugin so the runner can exec compose commands
-RUN apk add --no-cache \
+RUN apk upgrade --no-cache && apk add --no-cache \
     docker-cli \
     docker-cli-compose \
     ca-certificates \
