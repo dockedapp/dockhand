@@ -13,10 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/api/types/network"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 )
 
 // UpgradeResult is returned after a completed upgrade.
@@ -99,10 +98,11 @@ func (dc *Client) upgradeStandalone(ctx context.Context, info *ContainerInfo, ou
 	output(fmt.Sprintf("→ Standalone container: %s  image: %s", info.Name, info.Image))
 	output("")
 
-	inspect, err := dc.c.ContainerInspect(ctx, info.ID)
+	found, err := dc.c.ContainerInspect(ctx, info.ID, client.ContainerInspectOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("full inspect: %w", err)
 	}
+	inspect := found.Container
 
 	oldImageRef := inspect.Config.Image
 
@@ -111,7 +111,7 @@ func (dc *Client) upgradeStandalone(ctx context.Context, info *ContainerInfo, ou
 		return nil, fmt.Errorf("pull: %w", err)
 	}
 
-	newImageInspect, _, err := dc.c.ImageInspectWithRaw(ctx, oldImageRef)
+	newImageInspect, err := dc.c.ImageInspect(ctx, oldImageRef)
 	if err != nil {
 		return nil, fmt.Errorf("inspect new image: %w", err)
 	}
@@ -119,42 +119,41 @@ func (dc *Client) upgradeStandalone(ctx context.Context, info *ContainerInfo, ou
 	output("")
 	output("Stopping container...")
 	stopTimeout := 30
-	if err := dc.c.ContainerStop(ctx, info.ID, container.StopOptions{Timeout: &stopTimeout}); err != nil {
+	if _, err := dc.c.ContainerStop(ctx, info.ID, client.ContainerStopOptions{Timeout: &stopTimeout}); err != nil {
 		return nil, fmt.Errorf("stop: %w", err)
 	}
 
 	// Rename old container to a backup name so the original name is free
 	backupName := strings.TrimPrefix(inspect.Name, "/") + "_old_" + fmt.Sprintf("%d", time.Now().Unix())
-	if err := dc.c.ContainerRename(ctx, info.ID, backupName); err != nil {
-		_ = dc.c.ContainerStart(ctx, info.ID, container.StartOptions{})
+	if _, err := dc.c.ContainerRename(ctx, info.ID, client.ContainerRenameOptions{NewName: backupName}); err != nil {
+		_, _ = dc.c.ContainerStart(ctx, info.ID, client.ContainerStartOptions{})
 		return nil, fmt.Errorf("rename backup: %w", err)
 	}
 	originalName := strings.TrimPrefix(inspect.Name, "/")
 
 	output("Creating new container...")
-	resp, createErr := dc.c.ContainerCreate(ctx,
-		inspect.Config,
-		inspect.HostConfig,
-		buildNetworkConfig(inspect),
-		nil, // platform — use host default
-		originalName,
-	)
+	resp, createErr := dc.c.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Config:           inspect.Config,
+		HostConfig:       inspect.HostConfig,
+		NetworkingConfig: buildNetworkConfig(inspect),
+		Name:             originalName,
+	})
 	if createErr != nil {
-		_ = dc.c.ContainerRename(ctx, backupName, originalName)
-		_ = dc.c.ContainerStart(ctx, info.ID, container.StartOptions{})
+		_, _ = dc.c.ContainerRename(ctx, backupName, client.ContainerRenameOptions{NewName: originalName})
+		_, _ = dc.c.ContainerStart(ctx, info.ID, client.ContainerStartOptions{})
 		return nil, fmt.Errorf("create: %w (rolled back)", createErr)
 	}
 
 	output("Starting new container...")
-	if err := dc.c.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
-		_ = dc.c.ContainerRemove(ctx, resp.ID, container.RemoveOptions{Force: true})
-		_ = dc.c.ContainerRename(ctx, backupName, originalName)
-		_ = dc.c.ContainerStart(ctx, info.ID, container.StartOptions{})
+	if _, err := dc.c.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
+		_, _ = dc.c.ContainerRemove(ctx, resp.ID, client.ContainerRemoveOptions{Force: true})
+		_, _ = dc.c.ContainerRename(ctx, backupName, client.ContainerRenameOptions{NewName: originalName})
+		_, _ = dc.c.ContainerStart(ctx, info.ID, client.ContainerStartOptions{})
 		return nil, fmt.Errorf("start: %w (rolled back)", err)
 	}
 
 	output("Removing old container...")
-	_ = dc.c.ContainerRemove(ctx, backupName, container.RemoveOptions{Force: true})
+	_, _ = dc.c.ContainerRemove(ctx, backupName, client.ContainerRemoveOptions{Force: true})
 
 	output("")
 	output(fmt.Sprintf("✓ Upgrade complete  old=%s  new=%s", shortID(inspect.Image), shortID(newImageInspect.ID)))
@@ -168,7 +167,7 @@ func (dc *Client) upgradeStandalone(ctx context.Context, info *ContainerInfo, ou
 
 // pullImage pulls an image and streams JSON progress events as readable lines.
 func (dc *Client) pullImage(ctx context.Context, ref string, output func(string)) error {
-	rc, err := dc.c.ImagePull(ctx, ref, image.PullOptions{})
+	rc, err := dc.c.ImagePull(ctx, ref, client.ImagePullOptions{})
 	if err != nil {
 		return err
 	}
@@ -209,7 +208,7 @@ func (dc *Client) pullImage(ctx context.Context, ref string, output func(string)
 // Only user-configured fields (IPAMConfig, Links, Aliases) are preserved.
 // Ephemeral fields (NetworkID, EndpointID, Gateway, IPAddress, etc.) are
 // omitted — Docker assigns them when the container connects to the network.
-func buildNetworkConfig(inspect types.ContainerJSON) *network.NetworkingConfig {
+func buildNetworkConfig(inspect container.InspectResponse) *network.NetworkingConfig {
 	cfg := &network.NetworkingConfig{
 		EndpointsConfig: make(map[string]*network.EndpointSettings),
 	}

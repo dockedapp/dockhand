@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sync/atomic"
 
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 )
 
 // Client wraps the Docker SDK client with the socket path used at construction.
@@ -16,9 +16,8 @@ type Client struct {
 
 // New creates a Docker client connected to the given Unix socket path.
 func New(socketPath string) (*Client, error) {
-	c, err := client.NewClientWithOpts(
-		client.WithHost("unix://"+socketPath),
-		client.WithAPIVersionNegotiation(),
+	c, err := client.New(
+		client.WithHost("unix://" + socketPath),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("docker client: %w", err)
@@ -28,7 +27,7 @@ func New(socketPath string) (*Client, error) {
 
 // Ping checks connectivity to the Docker daemon.
 func (dc *Client) Ping(ctx context.Context) error {
-	_, err := dc.c.Ping(ctx)
+	_, err := dc.c.Ping(ctx, client.PingOptions{})
 	return err
 }
 
