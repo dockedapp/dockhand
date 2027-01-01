@@ -1,0 +1,14 @@
+# Built binaries. Releases attach their own.
+/dist/
+/dockhand
+/runner
+/dockhand-linux-*
+/SHA256SUMS
+
+# Local settings and secrets
+/config.yaml
+/docker-compose.yml
+.env
+.env.*
+
+.DS_Store
