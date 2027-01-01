@@ -8,7 +8,8 @@ server:
   # Override with env var: DOCKHAND_API_KEY
   api_key: ""
 
-  # Enable TLS (self-signed cert auto-generated). Default: false
+  # Leave this off. Dockhand only speaks plain HTTP: turning it on just makes it
+  # tell Docked an https:// address that does not answer.
   tls: false
 
 runner:

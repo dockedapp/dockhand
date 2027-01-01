@@ -19,6 +19,13 @@ type HealthResponse struct {
 	GoVersion     string `json:"goVersion"`
 }
 
+// Healthz handles GET /healthz: the runner itself answers. It says nothing about
+// Docker, because restarting the runner does not bring a stopped daemon back.
+func Healthz(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = w.Write([]byte("ok\n"))
+}
+
 // Health handles GET /health.
 func Health(version, runnerName string, dockerOK func() bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

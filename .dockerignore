@@ -1,0 +1,13 @@
+.git
+.github
+.env*
+config.yaml
+docker-compose*.yml
+data
+dist
+dockhand
+runner
+dockhand-linux-*
+SHA256SUMS
+*.md
+.DS_Store
