@@ -1,43 +1,21 @@
 # Dockhand
 
-A lightweight remote agent for [Docked](https://github.com/dodgerbluee/docked). Deploy Dockhand on any Docker host — Docked discovers it, pulls its container list, and can upgrade containers through it, even hosts that aren't running Portainer.
+A small agent that lets [Docked](https://github.com/dodgerbluee/docked) see and upgrade the containers on another Docker host.
 
-## How it works
+Dockhand has no pages of its own. You use it from Docked.
 
-Dockhand runs as a small HTTP server on a Docker host. It exposes a simple REST API (authenticated with an API key) that Docked calls to:
+## What it does
+
+It answers an HTTP API, protected by an API key, that Docked calls to:
 
 - List containers and their current images
 - Upgrade a container (pull latest, recreate via Compose or `docker run`)
-- Stream live upgrade output back to the Docked UI over SSE
-- Stream container logs
-- Execute named operations (arbitrary shell commands defined in config — command stays on the host, only the name is exposed to Docked)
+- Stream live upgrade output and container logs to Docked
+- Run operations you define in its config file. The command stays on the host; Docked sees only the name and description.
 
-## Requirements
+## Install
 
-- Docker Engine on the host
-- Docker Compose v2 plugin (`docker compose`) or standalone `docker-compose`
-- Port `7777` reachable from your Docked server (or configure a different port)
-
-## Quick start
-
-```bash
-# 1. Copy the example files
-cp config.example.yaml config.yaml
-cp docker-compose.example.yml docker-compose.yml
-
-# 2. Edit config.yaml — set a name; optionally set api_key (auto-generated if blank)
-nano config.yaml
-
-# 3. Run
-docker compose up -d
-
-# 4. Grab the auto-generated API key (if you left api_key blank)
-docker logs dockhand
-```
-
-Then in Docked → Settings → Runners, add the host URL and API key.
-
-## docker-compose.yml
+You need Docker Engine, and port `7777` reachable from your Docked server.
 
 ```yaml
 services:
@@ -58,13 +36,25 @@ volumes:
   dockhand-data:
 ```
 
-## Configuration
+1. Save the above as `docker-compose.yml`. It is also in [docker-compose.example.yml](docker-compose.example.yml).
+2. Copy [config.example.yaml](config.example.yaml) to `config.yaml` beside it, and set a name. Do this before you start, or Docker makes a folder with that name.
+3. Run `docker compose up -d`.
+
+Images are for `linux/amd64`, `linux/arm64` and `linux/arm/v7`. To stay on one version, use its number instead of `latest`, such as `ghcr.io/dockedapp/dockhand:0.9.4`. Docked can also install Dockhand on a host without a container, as a systemd service.
+
+**Dockhand has full control of the host.** It runs as root because the Docker socket gives root on the host anyway, and its API can start and remove any container. Keep the API key secret, and let only Docked reach the port: the traffic, key included, is plain HTTP. Across an untrusted network, use a VPN or a reverse proxy with HTTPS.
+
+## First-run setup
+
+1. Dockhand makes an API key on its first start. Read it with `docker logs dockhand`. To choose your own, set `api_key` in the config file.
+2. In Docked, go to **Settings → Runners** and add the host's URL and the key.
+
+### Configuration
 
 ```yaml
 server:
   port: 7777
   api_key: ""        # auto-generated on first run if blank
-  tls: false         # enable TLS with auto self-signed cert
 
 runner:
   name: "my-host"   # display name shown in Docked UI
@@ -98,38 +88,29 @@ docker:
 #     version_command: "myapp --version | awk '{print $2}'"
 ```
 
-All config keys can be overridden with environment variables:
+These environment variables win over the config file:
 
-| Env var | Config key |
+| Variable | Config key |
 |---|---|
-| `DOCKED_RUNNER_API_KEY` | `server.api_key` |
-| `DOCKED_RUNNER_PORT` | `server.port` |
-| `DOCKED_RUNNER_NAME` | `runner.name` |
-| `DOCKED_RUNNER_DOCKED_URL` | `runner.docked_url` |
-| `DOCKED_RUNNER_ENROLLMENT_TOKEN` | `runner.enrollment_token` |
+| `DOCKHAND_API_KEY` | `server.api_key` |
+| `DOCKHAND_PORT` | `server.port` |
+| `DOCKHAND_NAME` | `runner.name` |
+| `DOCKHAND_RUNNER_URL` | `runner.url` |
+| `DOCKHAND_DOCKED_URL` | `runner.docked_url` |
+| `DOCKHAND_ENROLLMENT_TOKEN` | `runner.enrollment_token` |
 | `DOCKER_HOST` | `docker.socket` |
 
-## API
+## Backup and upgrade
 
-All endpoints except `GET /health` require `Authorization: Bearer <api_key>`.
+Keep a copy of `config.yaml`. The `dockhand-data` volume holds the API key Dockhand made and the history of operations. Without it, Dockhand makes a new key, which you then enter in Docked.
 
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/health` | Version, uptime, Docker status |
-| `GET` | `/containers` | List all running + stopped containers |
-| `GET` | `/containers/{id}` | Single container detail |
-| `POST` | `/containers/{id}/upgrade` | Upgrade a container (SSE stream) |
-| `GET` | `/containers/{id}/logs` | Tail container logs (SSE stream) |
-| `GET` | `/operations` | List configured operations with last-run info |
-| `POST` | `/operations/{name}/run` | Run a named operation (SSE stream) |
-| `DELETE` | `/operations/{name}/run` | Cancel a currently running operation |
-| `GET` | `/operations/history` | Recent run history across all operations |
-| `GET` | `/operations/{name}/history` | Execution history for a specific operation |
-| `POST` | `/update` | Download and apply a new dockhand binary, then restart |
-| `POST` | `/uninstall` | Remove dockhand from the host (disables service, deletes all files) |
-| `POST` | `/reload` | Hot-reload `config.yaml` without restarting (operations only) |
+To upgrade, run `docker compose pull && docker compose up -d`, or use Docked.
 
-## Building from source
+## Development
+
+You need Go 1.27. Before a pull request, run `gofmt -l cmd internal`, `go vet ./...` and `go test -race ./...`.
+
+### Build from source
 
 ```bash
 git clone https://github.com/dockedapp/dockhand.git
@@ -165,20 +146,33 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 \
   -o dockhand-linux-armv7 ./cmd/runner
 ```
 
-## Releasing
+### Release
 
 Every merge to `main` runs the tests, builds the image, starts it and publishes it as `dev`. The number comes from `VERSION`, or the next patch once that is released.
 
 To release, run the **Promote to latest** workflow. It turns the current `dev` image into `X.Y.Z` and `latest`, creates the GitHub release, and attaches the Linux binaries and `SHA256SUMS`. To move `latest` back, run it with an earlier version.
 
-## Docker image
+### API
 
-Images are published to the GitHub Container Registry for `linux/amd64`, `linux/arm64` and `linux/arm/v7`:
+All endpoints except `GET /health` and `GET /healthz` require `Authorization: Bearer <api_key>`.
 
-```bash
-# Latest
-docker pull ghcr.io/dockedapp/dockhand:latest
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/health` | Version, uptime, Docker status |
+| `GET` | `/healthz` | `ok` while Dockhand itself runs; used by the container's health check |
+| `GET` | `/containers` | List all running + stopped containers |
+| `GET` | `/containers/{id}` | Single container detail |
+| `POST` | `/containers/{id}/upgrade` | Upgrade a container (SSE stream) |
+| `GET` | `/containers/{id}/logs` | Tail container logs (SSE stream) |
+| `GET` | `/operations` | List configured operations with last-run info |
+| `POST` | `/operations/{name}/run` | Run a named operation (SSE stream) |
+| `DELETE` | `/operations/{name}/run` | Cancel a currently running operation |
+| `GET` | `/operations/history` | Recent run history across all operations |
+| `GET` | `/operations/{name}/history` | Execution history for a specific operation |
+| `POST` | `/update` | Download and apply a new dockhand binary, then restart |
+| `POST` | `/uninstall` | Remove dockhand from the host (disables service, deletes all files) |
+| `POST` | `/reload` | Hot-reload `config.yaml` without restarting (operations only) |
 
-# Pinned version
-docker pull ghcr.io/dockedapp/dockhand:0.9.4
-```
+## Licence
+
+[PolyForm Noncommercial 1.0.0](LICENSE): free for noncommercial use, and the source is available. See [NOTICE](NOTICE).
