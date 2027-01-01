@@ -47,6 +47,7 @@ func New(cfg *config.Config, adc *docker.AtomicClient, runner *operations.Runner
 		defer cancel()
 		return dc.Ping(ctx) == nil
 	}
+	mux.HandleFunc("GET /healthz", handlers.Healthz)
 	mux.HandleFunc("GET /health", handlers.Health(Version, cfg.Runner.Name, dockerOK))
 
 	// Container routes — always registered. Each handler checks if Docker

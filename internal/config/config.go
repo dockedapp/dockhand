@@ -176,6 +176,20 @@ func Load(path string) (*Config, error) {
 	return cfg, nil
 }
 
+// Port returns the port a runner started with this config file listens on.
+// Unlike Load it changes nothing: no API key is generated or saved.
+func Port(path string) int {
+	cfg := defaults()
+	if data, err := os.ReadFile(path); err == nil {
+		_ = yaml.Unmarshal(data, cfg)
+	}
+	applyEnvOverrides(cfg)
+	if cfg.Server.Port == 0 {
+		return defaultPort
+	}
+	return cfg.Server.Port
+}
+
 func defaults() *Config {
 	return &Config{
 		Server: ServerConfig{

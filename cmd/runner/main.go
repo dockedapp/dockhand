@@ -23,7 +23,12 @@ const dockerRetryInterval = 30 * time.Second
 
 func main() {
 	configPath := flag.String("config", "/etc/dockhand/config.yaml", "path to config file")
+	healthcheck := flag.Bool("healthcheck", false, "ask the runner in this container whether it is up, then exit")
 	flag.Parse()
+
+	if *healthcheck {
+		os.Exit(checkHealth(runningConfigPath("/proc/1/cmdline", *configPath)))
+	}
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {
